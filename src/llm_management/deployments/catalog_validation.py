@@ -155,8 +155,13 @@ def validate_foi_bindings(catalog: DeploymentCatalog) -> None:
 
 def validate_feature_bindings(catalog: DeploymentCatalog) -> None:
     """
-    Check email lookup, sanitization and classifier bindings against their schemas.
+    Check WTT, email lookup, sanitization and classifier bindings against their schemas.
     """
+    if catalog.wtt:
+        catalog.require_sanitizer()
+        validate_tokenizer_pair(
+            catalog, deployment=catalog.wtt.deployment, tokenizer=catalog.wtt.tokenizer
+        )
     if catalog.foi_email_finder:
         catalog.api.get(catalog.foi_email_finder.deployment)
         if catalog.foi_email_finder.search:

@@ -140,6 +140,15 @@ class FOIPipeline(CatalogModel):
         return self
 
 
+class WTTPipeline(CatalogModel):
+    """
+    Pair the private safe summary deployment with its local Granite tokenizer.
+    """
+
+    deployment: str
+    tokenizer: str
+
+
 class BinaryCascadePipeline(CatalogModel):
     logistic: str
     classifier: str
@@ -163,6 +172,7 @@ class DeploymentCatalog(CatalogModel):
         default_factory=dict
     )
     foi: FOIPipeline | None = None
+    wtt: WTTPipeline | None = None
     foi_email_finder: EmailFinderConfig | None = None
     sar: BinaryCascadePipeline | None = None
     automatic: BinaryCascadePipeline | None = None

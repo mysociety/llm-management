@@ -149,6 +149,7 @@ def test_environment_selects_catalog_path_without_overriding_identity(
     [
         ("foi", "tokenizer", "ChatTokenizerDeployment"),
         ("foi", "response_tokenizer", "ResponseTokenizerDeployment"),
+        ("wtt", "tokenizer", "ChatTokenizerDeployment"),
     ],
 )
 def test_tokenizer_pair_requires_correct_loader(
