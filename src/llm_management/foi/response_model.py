@@ -1,5 +1,5 @@
 """
-Pinned FOI status prompts, tokenizer ownership and remote JSON generation.
+Pinned FOI status prompts, token budgets and remote JSON generation.
 """
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 from importlib.resources import files
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
 import httpx2
 from openai import APIError, AsyncOpenAI
@@ -15,12 +15,11 @@ from openai.types.chat import ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict
 
 from ..deployments.catalog import DeploymentCatalog
-from ..deployments.local_config import ResponseTokenizerDeployment
 from ..inference.errors import ClassifierUnavailable
-from ..inference.resources import LocalResource, ResourceRegistry
+from ..inference.resources import LocalResource
+from ..inference.tokenizers import ChatTokenizer
 from ..sanitization import Sanitized, require_sanitized
 from ..sanitization.contracts import _attest
-from ..settings import settings
 from .response_schemas import (
     ExtractionInput,
     ExtractionOutput,
@@ -28,9 +27,6 @@ from .response_schemas import (
     ProceduralEvent,
     ProcessReferenceGroup,
 )
-
-if TYPE_CHECKING:
-    from transformers import PreTrainedTokenizerBase
 
 SYSTEM_PROMPT_SHA256 = (
     "9ddffc18c8fe3d5d88fb3d3b5a07387d7bdfe363cb3e7fd01f0a40263e86a7f5"
@@ -106,7 +102,7 @@ def output_schema() -> dict[str, Any]:
 def prepare_request(
     observed: Sanitized[ExtractionInput],
     *,
-    tokenizer: LocalResource[PreTrainedTokenizerBase],
+    tokenizer: LocalResource[ChatTokenizer],
     catalog: DeploymentCatalog,
 ) -> Sanitized[StatusMessages]:
     """
@@ -151,60 +147,6 @@ def prepare_request(
             f"FOI status prompt has {len(token_ids)} tokens; limit is {limit}. Input was not truncated."
         )
     return _attest(messages)
-
-
-def tokenizer_resource(
-    config: ResponseTokenizerDeployment,
-    *,
-    catalog: DeploymentCatalog,
-    registry: ResourceRegistry,
-) -> LocalResource[PreTrainedTokenizerBase]:
-    """
-    Register a cold tokenizer for the pinned status checkpoint and its chat template.
-
-    Download tokenizer files only on warm-up, with explicit authentication, then load
-    locally. Idle release clears the cache; no model weights are loaded in this process.
-    """
-    cached: PreTrainedTokenizerBase | None = None
-
-    def load() -> PreTrainedTokenizerBase:
-        """
-        Reuse the owner's tokenizer or fetch its pinned metadata and vocabulary.
-        """
-        nonlocal cached
-        if cached is None:
-            from huggingface_hub import snapshot_download
-            from transformers import AutoTokenizer
-
-            checkpoint = catalog.model[config.model_ref]
-            snapshot = snapshot_download(
-                checkpoint.repo,
-                revision=checkpoint.revision,
-                token=settings.huggingface_token or None,
-                cache_dir=settings.classifier_cache_dir,
-                allow_patterns=[
-                    "config.json",
-                    "tokenizer*",
-                    "special_tokens_map.json",
-                    "vocab.json",
-                    "merges.txt",
-                    "chat_template.jinja",
-                ],
-            )
-            cached = AutoTokenizer.from_pretrained(
-                snapshot, local_files_only=True, fix_mistral_regex=False
-            )
-        assert cached is not None
-        return cached
-
-    def unload() -> None:
-        """
-        Drop the cached tokenizer after its guard becomes inactive.
-        """
-        nonlocal cached
-        cached = None
-
-    return registry.register(LocalResource(config.slug, load, unload))
 
 
 async def classify_status(

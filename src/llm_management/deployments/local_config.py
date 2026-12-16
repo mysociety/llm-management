@@ -53,7 +53,11 @@ class QuestionSliceHeadDeployment(LocalModelDeployment):
     loader: Literal["modernbert_head"]
 
 
-class TopicTokenizerDeployment(LocalModelDeployment):
+class ChatTokenizerDeployment(LocalModelDeployment):
+    """
+    Chat tokenizer with a prompt cutoff. Keep the original TOML loader name.
+    """
+
     loader: Literal["topic_tokenizer"]
     max_tokens: int = Field(gt=0)
 

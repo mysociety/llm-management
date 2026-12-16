@@ -42,6 +42,7 @@ from .local_config import (
     AutoClassifierDeployment,
     AutoLogisticDeployment,
     CategoryMatcherDeployment,
+    ChatTokenizerDeployment,
     LocalDeployment,
     PresidioDeployment,
     QuestionSliceHeadDeployment,
@@ -49,7 +50,6 @@ from .local_config import (
     SARClassifierDeployment,
     SARLogisticDeployment,
     SequenceClassifierDeployment,
-    TopicTokenizerDeployment,
 )
 
 if TYPE_CHECKING:
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         AuthenticatedSequenceClassifier,
         LocalSequenceClassifier,
     )
+    from ..inference.tokenizers import ChatTokenizer
     from ..sanitization.presidio import PresidioSanitizer
     from ..sar.resources import LogisticDetector as SARLogisticDetector
     from .catalog import DeploymentCatalog
@@ -254,29 +255,29 @@ QUESTION_HEAD = _register_resource_type(
 )
 
 
-def topic_tokenizer_binding() -> ResourceBinding[
-    TopicTokenizerDeployment, LocalResource[Any]
+def chat_tokenizer_binding() -> ResourceBinding[
+    ChatTokenizerDeployment, LocalResource[ChatTokenizer]
 ]:
     """
-    Resolve the topic tokenizer factory, whose owner is its lifecycle guard.
+    Resolve the chat tokenizer factory, whose owner is its lifecycle guard.
     """
-    from ..foi.topic_classification import tokenizer_resource
+    from ..inference.tokenizers import tokenizer_resource
 
     return ResourceBinding(factory=tokenizer_resource, owner_type=LocalResource)
 
 
-TOPIC_TOKENIZER = _register_resource_type(
-    TopicTokenizerDeployment, topic_tokenizer_binding
+CHAT_TOKENIZER = _register_resource_type(
+    ChatTokenizerDeployment, chat_tokenizer_binding
 )
 
 
 def response_tokenizer_binding() -> ResourceBinding[
-    ResponseTokenizerDeployment, LocalResource[Any]
+    ResponseTokenizerDeployment, LocalResource[ChatTokenizer]
 ]:
     """
     Resolve the status tokenizer factory, whose owner is its lifecycle guard.
     """
-    from ..foi.response_model import tokenizer_resource
+    from ..inference.tokenizers import tokenizer_resource
 
     return ResourceBinding(factory=tokenizer_resource, owner_type=LocalResource)
 

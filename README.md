@@ -70,8 +70,10 @@ artifact = "model.json"
 Supported loaders are `modernbert_classifier`, `modernbert_head`,
 `topic_tokenizer`, `sar_logistic`, `sar_deberta`, `auto_logistic`,
 `auto_deberta`, `response_tokenizer`, and `presidio`.
-Each has a validated schema: classifiers and the topic tokenizer require
-`max_tokens`; Presidio requires `spacy_model` and `score_threshold`.
+Classifiers and the `topic_tokenizer` loader used by FOI topics
+require `max_tokens`. The `response_tokenizer` loader shares the same loading
+code. FOI response analysis sets its budget in `[foi.response]`.
+Presidio requires `spacy_model` and `score_threshold`.
 Resource names come from their configured slugs. `[foi]`, `[sar]`, `[automatic]`, and
 `[sanitization]` select those slugs for the application pipelines;
 `[foi.topic]` defines the completion budget.

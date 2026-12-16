@@ -1,13 +1,28 @@
+from __future__ import annotations
+
 import asyncio
 import json
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx2
 import pytest
 
 from llm_management.deployments import get_catalog
 from llm_management.foi import topic_classification as foi_topic
+from llm_management.foi.backends import FOIResources
 from llm_management.foi.question_slice import build_extraction_result, segment_request
+from llm_management.inference import tokenizers
+
+
+@pytest.fixture
+def chat_tokenizer(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """
+    Keep the shared resource guard and replace only the tokenizer download.
+    """
+    tokenizer = Mock()
+    tokenizer.apply_chat_template.return_value = [1]
+    monkeypatch.setattr(tokenizers, "load_tokenizer", Mock(return_value=tokenizer))
+    return tokenizer
 
 
 def extraction(labels=(3,)):
@@ -45,19 +60,9 @@ def test_excess_budget_rejected(count):
 
 
 def test_prompt_uses_training_payload_and_exact_chat_tokenization(
-    foi_resources, monkeypatch
-):
-    calls = []
-
-    def tokenize(messages, **kwargs):
-        calls.append((messages, kwargs))
-        return [1] * 2048
-
-    monkeypatch.setattr(
-        foi_topic,
-        "question_extractor_tokenizer",
-        lambda *args, **kwargs: SimpleNamespace(apply_chat_template=tokenize),
-    )
+    foi_resources: FOIResources, chat_tokenizer: Mock
+) -> None:
+    chat_tokenizer.apply_chat_template.return_value = [1] * 2048
     payload = foi_topic.prepare_topic_request(
         "Original request",
         extraction().questions,
@@ -71,18 +76,12 @@ def test_prompt_uses_training_payload_and_exact_chat_tokenization(
     assert user["questions"] == [
         {"question_id": "q1", "text": "Please provide report 0."}
     ]
-    assert calls[0][1] == dict(
-        tokenize=True, add_generation_prompt=True, truncation=False
+    chat_tokenizer.apply_chat_template.assert_called_once_with(
+        payload["messages"], tokenize=True, add_generation_prompt=True, truncation=False
     )
     assert payload["response_format"]["json_schema"]["strict"] is True
     assert "category" not in json.dumps(payload["response_format"])
-    monkeypatch.setattr(
-        foi_topic,
-        "question_extractor_tokenizer",
-        lambda *args, **kwargs: SimpleNamespace(
-            apply_chat_template=lambda *a, **kw: [1] * 2049
-        ),
-    )
+    chat_tokenizer.apply_chat_template.return_value = [1] * 2049
     with pytest.raises(ValueError, match="not truncated"):
         foi_topic.prepare_topic_request(
             "Original request",
@@ -112,7 +111,12 @@ def test_prompt_uses_training_payload_and_exact_chat_tokenization(
         "explicit_refusal",
     ],
 )
-def test_remote_output_validation(foi_resources, monkeypatch, case):
+def test_remote_output_validation(
+    foi_resources: FOIResources,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    chat_tokenizer: Mock,
+) -> None:
     data = topic_data()
     reason = "stop"
     if case == "length":
@@ -150,13 +154,6 @@ def test_remote_output_validation(foi_resources, monkeypatch, case):
         response = {}
     if case == "explicit_refusal":
         response["choices"][0]["message"]["refusal"] = "Cannot classify"
-    monkeypatch.setattr(
-        foi_topic,
-        "question_extractor_tokenizer",
-        lambda *args, **kwargs: SimpleNamespace(
-            apply_chat_template=lambda *a, **kw: [1]
-        ),
-    )
     payload = foi_topic.prepare_topic_request(
         "Email alice@example.org",
         extraction().questions,
@@ -220,18 +217,9 @@ def test_remote_output_validation(foi_resources, monkeypatch, case):
     assert "alice@example.org" not in request.content.decode()
 
 
-def test_token_budget_checks_final_sanitized_messages(foi_resources, monkeypatch):
-    seen = []
-
-    def tokenize(messages, **kwargs):
-        seen.extend(messages)
-        return [1]
-
-    monkeypatch.setattr(
-        foi_topic,
-        "question_extractor_tokenizer",
-        lambda *args, **kwargs: SimpleNamespace(apply_chat_template=tokenize),
-    )
+def test_token_budget_checks_final_sanitized_messages(
+    foi_resources: FOIResources, chat_tokenizer: Mock
+) -> None:
     payload = foi_topic.prepare_topic_request(
         "Email alice@example.org",
         extraction().questions,
@@ -239,6 +227,7 @@ def test_token_budget_checks_final_sanitized_messages(foi_resources, monkeypatch
         sanitizer=foi_resources.sanitizer(),
         tokenizer_guard=foi_resources.tokenizer(),
     )
+    seen = chat_tokenizer.apply_chat_template.call_args.args[0]
     assert "alice@example.org" not in seen[1]["content"]
     assert "<EMAIL_ADDRESS_1>" in seen[1]["content"]
     assert seen == payload.value["messages"]

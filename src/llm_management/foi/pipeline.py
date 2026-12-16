@@ -14,7 +14,7 @@ from typing import NamedTuple
 import httpx2
 
 from ..deployments.errors import LLMManagementError
-from ..deployments.local_config import TopicTokenizerDeployment
+from ..deployments.local_config import ChatTokenizerDeployment
 from ..deployments.types import DeploymentInference
 from ..inference.errors import ClassifierOutputError, ClassifierUnavailable
 from . import backends, category_classification, topic_classification
@@ -215,7 +215,7 @@ async def process_information_request(
     catalog = resources.catalog
     foi = catalog.require_foi()
     slug = foi.topic_deployment
-    tokenizer = catalog.local.get(foi.tokenizer, TopicTokenizerDeployment)
+    tokenizer = catalog.local.get(foi.tokenizer, ChatTokenizerDeployment)
     cfg = deployments.get_config(slug)
     if cfg.model != catalog.model[tokenizer.model_ref].repo:
         raise PipelineUnavailable(

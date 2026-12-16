@@ -15,6 +15,7 @@ from .local_config import (
     AutoClassifierDeployment,
     AutoLogisticDeployment,
     CategoryMatcherDeployment,
+    ChatTokenizerDeployment,
     LocalModelDeployment,
     PresidioDeployment,
     QuestionSliceHeadDeployment,
@@ -22,7 +23,6 @@ from .local_config import (
     SARClassifierDeployment,
     SARLogisticDeployment,
     SequenceClassifierDeployment,
-    TopicTokenizerDeployment,
 )
 from .slugs import is_group_slug
 
@@ -105,7 +105,7 @@ def validate_foi_bindings(catalog: DeploymentCatalog) -> None:
         catalog.local.get(foi.category_matcher, CategoryMatcherDeployment)
     classifier = catalog.local.get(foi.classifier, SequenceClassifierDeployment)
     head = catalog.local.get(foi.head, QuestionSliceHeadDeployment)
-    tokenizer = catalog.local.get(foi.tokenizer, TopicTokenizerDeployment)
+    tokenizer = catalog.local.get(foi.tokenizer, ChatTokenizerDeployment)
     extraction = catalog.get(foi.extraction_deployment)
     topic = catalog.get(foi.topic_deployment)
     # Response analysis is optional. FOIPipeline has already required its remote

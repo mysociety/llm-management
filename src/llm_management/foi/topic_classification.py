@@ -5,7 +5,7 @@ Training-compatible question topic/regime classification for extracted questions
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
 import httpx2
 from openai import AsyncOpenAI
@@ -18,16 +18,12 @@ from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from ..deployments.catalog import DeploymentCatalog, TopicBudget
-from ..deployments.local_config import TopicTokenizerDeployment
-from ..inference.resources import LocalResource, ResourceRegistry
+from ..deployments.local_config import ChatTokenizerDeployment
+from ..inference.resources import LocalResource
+from ..inference.tokenizers import ChatTokenizer
 from ..sanitization import Sanitized, require_sanitized
 from ..sanitization.contracts import ChatSanitizer
-from ..settings import settings
 from .schemas import GeneratedTopicOutput, ReconstructedQuestion, TopicOutput
-
-if TYPE_CHECKING:
-    from transformers import PreTrainedTokenizerBase
-
 
 SYSTEM_PROMPT = (
     "For each extracted UK information-request question, identify its access regime "
@@ -127,75 +123,13 @@ def completion_budget(question_count: int, *, topic: TopicBudget) -> int:
     return budget
 
 
-def question_extractor_tokenizer(
-    config: TopicTokenizerDeployment,
-    *,
-    catalog: DeploymentCatalog,
-    cache: dict[str, PreTrainedTokenizerBase],
-) -> PreTrainedTokenizerBase:
-    """
-    Load the pinned topic tokenizer through authenticated local-cache access.
-
-    The cache belongs to the supplied resource owner and retains the tokenizer
-    for later calls. Preserve the checkpoint's trained chat template.
-    """
-    if config.slug in cache:
-        return cache[config.slug]
-    checkpoint = catalog.model[config.model_ref]
-    from huggingface_hub import snapshot_download
-    from transformers import AutoTokenizer
-
-    # Load locally after an explicitly authenticated download. Transformers may
-    # perform additional Hub metadata requests without forwarding token=.
-    snapshot = snapshot_download(
-        checkpoint.repo,
-        revision=checkpoint.revision,
-        token=settings.huggingface_token or None,
-        cache_dir=settings.classifier_cache_dir,
-        allow_patterns=[
-            "config.json",
-            "tokenizer*",
-            "special_tokens_map.json",
-            "vocab.json",
-            "merges.txt",
-            "chat_template.jinja",
-            "additional_chat_templates/*.jinja",
-        ],
-    )
-    # Preserve the trained Granite tokenizer; do not apply Mistral regex changes.
-    tokenizer = AutoTokenizer.from_pretrained(
-        snapshot, local_files_only=True, fix_mistral_regex=False
-    )
-    cache[config.slug] = tokenizer
-    return tokenizer
-
-
-def tokenizer_resource(
-    config: TopicTokenizerDeployment,
-    *,
-    catalog: DeploymentCatalog,
-    registry: ResourceRegistry,
-) -> LocalResource[PreTrainedTokenizerBase]:
-    """
-    Register a cold topic tokenizer with cache lifetime owned by its resource guard.
-    """
-    cache: dict[str, PreTrainedTokenizerBase] = {}
-    return registry.register(
-        LocalResource(
-            config.slug,
-            lambda: question_extractor_tokenizer(config, catalog=catalog, cache=cache),
-            cache.clear,
-        )
-    )
-
-
 def prepare_topic_request(
     request_text: str,
     questions: list[ReconstructedQuestion],
     *,
     catalog: DeploymentCatalog,
     sanitizer: ChatSanitizer,
-    tokenizer_guard: LocalResource[PreTrainedTokenizerBase],
+    tokenizer_guard: LocalResource[ChatTokenizer],
 ) -> Sanitized[dict[str, Any]]:
     """
     Prepare an attested chat envelope and reject prompts outside the token budget.
@@ -250,9 +184,7 @@ def prepare_topic_request(
             add_generation_prompt=True,
             truncation=False,
         )
-    config = catalog.local.get(
-        catalog.require_foi().tokenizer, TopicTokenizerDeployment
-    )
+    config = catalog.local.get(catalog.require_foi().tokenizer, ChatTokenizerDeployment)
     if len(token_ids) > config.max_tokens:
         raise ValueError(
             f"Topic model prompt has {len(token_ids)} tokens; limit is {config.max_tokens}. Input was not truncated."

@@ -60,7 +60,7 @@ interface: each feature retains the concrete inference API it needs.
 | `AUTOMATIC_LOGISTIC` | `automatic.resources.LogisticDetector` | Related cascade/standalone policies with shared weights under one guard. |
 | `CATEGORY_MATCHER` | `CategoryMatcher` | Encoder, tokenizer, verified index and scoring matrices with one shared lifetime. |
 | `QUESTION_HEAD` | `ModernBertClassificationHead` | Local classifier head used with a remote encoder; the feature explicitly coordinates both. |
-| `TOPIC_TOKENIZER`, `RESPONSE_TOKENIZER` | `LocalResource` directly | A small callback-owned cache; no separate controller is needed. Schemas distinguish the two roles despite their shared owner class. |
+| `CHAT_TOKENIZER`, `RESPONSE_TOKENIZER` | `LocalResource` directly | The shared [chat tokenizer factory](../src/llm_management/inference/tokenizers.py) caches one tokenizer per slug. FOI topics use `topic_tokenizer` with a prompt cutoff. FOI response uses `response_tokenizer` with a separate context budget. |
 | `PRESIDIO` | `PresidioSanitizer` | A local analyzer configured by spaCy model and threshold rather than a Hub checkpoint. |
 
 Choose the resource boundary by **shared state and lifetime**. The category index

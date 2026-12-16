@@ -19,6 +19,7 @@ from llm_management.deployments.catalog import DeploymentCatalog
 from llm_management.deployments.errors import LLMManagementError
 from llm_management.deployments.resource_types import LocalDeploymentConfig
 from llm_management.foi.category_classification import CategoryMatcher
+from llm_management.inference import tokenizers
 from llm_management.inference.providers import ResourceProviders
 from llm_management.inference.resources import LocalResource, ResourceRegistry
 from llm_management.sar.resources import LogisticDetector
@@ -200,23 +201,61 @@ def test_invalid_factory_owner_is_rejected_and_can_retry(monkeypatch):
     assert isinstance(provider(), CategoryMatcher)
 
 
-def test_guard_owner_registration_uses_same_provider_as_warmup(monkeypatch):
-    from llm_management.foi import topic_classification
-
+def test_guard_owner_registration_uses_same_provider_as_warmup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     catalog = DeploymentCatalog.load()
     load = Mock(return_value=object())
-    monkeypatch.setattr(topic_classification, "question_extractor_tokenizer", load)
+    monkeypatch.setattr(tokenizers, "load_tokenizer", load)
     registry = ResourceRegistry()
     providers = ResourceProviders(catalog, registry)
     provider = providers.provider(
-        resource_types.TOPIC_TOKENIZER, lambda: catalog.require_foi().tokenizer
+        resource_types.CHAT_TOKENIZER, lambda: catalog.require_foi().tokenizer
     )
     guard = provider()
     assert isinstance(guard, LocalResource)
     assert guard is registry.get(catalog.require_foi().tokenizer)
     load.assert_not_called()
     guard.warmup()
-    load.assert_called_once()
+    load.assert_called_once_with(catalog.model["foi_topic"], additional_templates=True)
+
+    load.reset_mock()
+    response_provider = providers.provider(
+        resource_types.RESPONSE_TOKENIZER,
+        lambda: catalog.require_foi().response_tokenizer,
+    )
+    response_provider().warmup()
+    load.assert_called_once_with(
+        catalog.model["foi_status"], additional_templates=False
+    )
+
+
+def test_tokenizer_cache_is_scoped_to_each_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Two slugs can share a checkpoint while warming and unloading independently.
+    """
+    catalog = DeploymentCatalog.load()
+    registry = ResourceRegistry()
+    config = catalog.local.get(
+        catalog.require_foi().tokenizer, resource_types.CHAT_TOKENIZER.config_type
+    )
+    other = config.model_copy(update={"slug": "second_tokenizer"})
+    load = Mock(side_effect=[Mock(), Mock(), Mock()])
+    monkeypatch.setattr(tokenizers, "load_tokenizer", load)
+    first = tokenizers.tokenizer_resource(config, catalog=catalog, registry=registry)
+    second = tokenizers.tokenizer_resource(other, catalog=catalog, registry=registry)
+    load.assert_not_called()
+
+    original = first.warmup()
+    assert first.warmup() is original
+    independent = second.warmup()
+    assert independent is not original
+    assert first.release()
+    assert second.warmup() is independent
+    assert first.warmup() is not original
+    assert load.call_count == 3
 
 
 def test_provider_rejects_unregistered_type_token():
