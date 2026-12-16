@@ -28,6 +28,7 @@ from .sanitization import PresidioSanitizer
 from .sar.pipeline import SARClassifier
 from .settings import settings
 from .web.crawl import CrawlPolicy
+from .wtt.pipeline import WTTService
 
 
 @dataclass(kw_only=True, eq=False, repr=False)
@@ -46,6 +47,7 @@ class ApplicationRuntime:
     management: DeploymentManagement
     sanitizer: Callable[[], PresidioSanitizer]
     foi: FOIResources
+    wtt: WTTService
     sar: SARClassifier
     automatic: AutomaticClassifier
     crawl_policy: CrawlPolicy
@@ -78,7 +80,7 @@ class ApplicationRuntime:
         Finish shutdown once, including when multiple callers request it.
 
         Shield cleanup from caller cancellation and wait for it before propagating
-        cancellation. Stop idle cleanup, drain the classifiers
+        cancellation. Stop idle cleanup, drain the classifiers and close the WTT client
         before releasing deployments. A failed step does not skip the rest.
         """
         if self._close_task is None:
@@ -111,6 +113,7 @@ class ApplicationRuntime:
         for close in (
             self.sar.close,
             self.automatic.close,
+            self.wtt.close,
             self.deployments.close,
         ):
             try:
@@ -150,6 +153,9 @@ def assemble_runtime(
     foi = FOIResources.from_config(
         catalog=catalog, providers=providers, sanitizer=sanitizer
     )
+    wtt = WTTService.from_config(
+        deployments=service, providers=providers, sanitizer=sanitizer
+    )
     execution_policy = ClassifierExecutionPolicy.from_settings(settings)
     sar = SARClassifier.from_config(
         catalog=catalog, providers=providers, policy=execution_policy
@@ -166,6 +172,7 @@ def assemble_runtime(
         management=assembly.management,
         sanitizer=sanitizer,
         foi=foi,
+        wtt=wtt,
         sar=sar,
         automatic=automatic,
         crawl_policy=crawl_policy,

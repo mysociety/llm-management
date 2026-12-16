@@ -26,7 +26,7 @@ describes resources; application assembly gives their runtime objects an owner.
 flowchart TD
     Catalog[Validated catalog and environment settings] --> Assembly[Application assembly]
     Assembly --> Service[Deployment service, cache and backend controllers]
-    Assembly --> Features[FOI, SAR and automatic pipelines with cold model providers]
+    Assembly --> Features[FOI, WTT, SAR and automatic pipelines with cold model providers]
     Assembly --> Registry[Local resource registry]
     HTTP[HTTP routers] --> Service
     HTTP --> Features
@@ -60,7 +60,8 @@ callers without FastAPI. It is a keyword-only dataclass
 that retains injected services by identity. Configuration validation belongs to
 `DeploymentCatalog`.
 Entering `async with runtime` starts idle cleanup. Closing stops that loop,
-drains SAR and automatic classifier work and then releases deployment resources.
+drains SAR and automatic classifier work, closes the WTT client and then releases
+deployment resources.
 Concurrent closes share one cleanup task, and cancellation waits for cleanup before
 propagating. Each runtime has its own lifecycle; a closed instance cannot restart.
 

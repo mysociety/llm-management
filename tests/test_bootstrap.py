@@ -151,7 +151,7 @@ def test_management_assembly_does_not_import_features() -> None:
                     if fullname.startswith((
                         "llm_management.foi", "llm_management.sar",
                         "llm_management.automatic", "llm_management.sanitization",
-                        "llm_management.web",
+                        "llm_management.wtt", "llm_management.web",
                     )):
                         raise AssertionError(fullname)
 
@@ -216,6 +216,7 @@ def test_application_lifecycle_orders_cleanup_and_closes_once(
         "idle stopped",
         "sar",
         "automatic",
+        "wtt",
         "deployments",
     ]
 
@@ -232,14 +233,17 @@ def test_application_shutdown_continues_after_classifier_failure(
         runtime.sar, "close", AsyncMock(side_effect=RuntimeError("drain failed"))
     )
     automatic_close = AsyncMock()
+    wtt_close = AsyncMock()
     deployments_close = AsyncMock()
     monkeypatch.setattr(runtime.automatic, "close", automatic_close)
+    monkeypatch.setattr(runtime.wtt, "close", wtt_close)
     monkeypatch.setattr(runtime.deployments, "close", deployments_close)
 
     with pytest.raises(ExceptionGroup, match="Application shutdown failed") as caught:
         asyncio.run(runtime.close())
     assert str(caught.value.exceptions[0]) == "drain failed"
     automatic_close.assert_awaited_once()
+    wtt_close.assert_awaited_once()
     deployments_close.assert_awaited_once()
 
 
