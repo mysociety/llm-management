@@ -72,7 +72,7 @@ Supported loaders are `modernbert_classifier`, `modernbert_head`,
 `auto_deberta`, `response_tokenizer`, and `presidio`.
 Classifiers and the `topic_tokenizer` loader used by FOI topics
 require `max_tokens`. The `response_tokenizer` loader shares the same loading
-code. FOI response analysis sets its budget in `[foi.response]`.
+and token counting code. FOI response analysis sets its budget in `[foi.response]`.
 Presidio requires `spacy_model` and `score_threshold`.
 Resource names come from their configured slugs. `[foi]`, `[sar]`, `[automatic]`, and
 `[sanitization]` select those slugs for the application pipelines;

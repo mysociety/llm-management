@@ -86,3 +86,25 @@ def tokenizer_resource(
         )
 
     return registry.register(LocalResource(config.slug, load, load.cache_clear))
+
+
+def count_prompt_tokens(
+    tokenizer: LocalResource[ChatTokenizer],
+    messages: Sequence[Mapping[str, object]],
+    *,
+    enable_thinking: bool | None = None,
+) -> int:
+    """
+    Count the full generation prompt under a worker-thread lease. Omit the
+    thinking option unless the caller's trained template explicitly sets it.
+    """
+    options = {} if enable_thinking is None else {"enable_thinking": enable_thinking}
+    with tokenizer.use():
+        tokens = tokenizer.warmup().apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=True,
+            truncation=False,
+            **options,
+        )
+    return len(tokens)

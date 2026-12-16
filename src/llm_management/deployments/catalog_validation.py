@@ -89,6 +89,30 @@ def validate_groups(catalog: DeploymentCatalog) -> None:
             )
 
 
+def validate_tokenizer_pair(
+    catalog: DeploymentCatalog,
+    *,
+    deployment: str,
+    tokenizer: str,
+    tokenizer_type: type[
+        ChatTokenizerDeployment | ResponseTokenizerDeployment
+    ] = ChatTokenizerDeployment,
+) -> None:
+    """
+    Check the tokenizer type and its checkpoint pairing without loading either model.
+    """
+    local = catalog.local.get(tokenizer, tokenizer_type)
+    remote = catalog.get(deployment)
+    if not isinstance(remote, ExoscaleDeploymentConfig):
+        raise ValueError(
+            f"Tokenizer {tokenizer!r} requires a managed OpenAI deployment"
+        )
+    if remote.model_ref != local.model_ref:
+        raise ValueError(
+            f"Deployment {deployment!r} and tokenizer {tokenizer!r} must share a checkpoint"
+        )
+
+
 def validate_foi_bindings(catalog: DeploymentCatalog) -> None:
     """
     Check FOI references, resource types and shared checkpoints across entries.
@@ -105,26 +129,7 @@ def validate_foi_bindings(catalog: DeploymentCatalog) -> None:
         catalog.local.get(foi.category_matcher, CategoryMatcherDeployment)
     classifier = catalog.local.get(foi.classifier, SequenceClassifierDeployment)
     head = catalog.local.get(foi.head, QuestionSliceHeadDeployment)
-    tokenizer = catalog.local.get(foi.tokenizer, ChatTokenizerDeployment)
     extraction = catalog.get(foi.extraction_deployment)
-    topic = catalog.get(foi.topic_deployment)
-    # Response analysis is optional. FOIPipeline has already required its remote
-    # deployment and local tokenizer together; now validate what those slugs select.
-    if foi.response_deployment is not None:
-        response = catalog.get(foi.response_deployment)
-        if not isinstance(response, ExoscaleDeploymentConfig):
-            raise ValueError(
-                "FOI response analysis requires a managed OpenAI deployment"
-            )
-        assert foi.response_tokenizer is not None
-        response_tokenizer = catalog.local.get(
-            foi.response_tokenizer, ResponseTokenizerDeployment
-        )
-        # Token counting must use the checkpoint served by the remote model.
-        if response.model_ref != response_tokenizer.model_ref:
-            raise ValueError(
-                "Response deployment and tokenizer must share a checkpoint"
-            )
     # CPU inference uses the full classifier; Exoscale inference combines the
     # remote encoder with a local head. Both paths must use the same checkpoint.
     if (
@@ -135,12 +140,17 @@ def validate_foi_bindings(catalog: DeploymentCatalog) -> None:
         raise ValueError(
             "QuestionSlice classifier, head and remote deployment must share a checkpoint"
         )
-    # Topic prompt budgeting also depends on a tokenizer matching the served model.
-    if (
-        not isinstance(topic, ExoscaleDeploymentConfig)
-        or topic.model_ref != tokenizer.model_ref
-    ):
-        raise ValueError("Topic deployment and tokenizer must share a checkpoint")
+    validate_tokenizer_pair(
+        catalog, deployment=foi.topic_deployment, tokenizer=foi.tokenizer
+    )
+    if foi.response_deployment is not None:
+        assert foi.response_tokenizer is not None
+        validate_tokenizer_pair(
+            catalog,
+            deployment=foi.response_deployment,
+            tokenizer=foi.response_tokenizer,
+            tokenizer_type=ResponseTokenizerDeployment,
+        )
 
 
 def validate_feature_bindings(catalog: DeploymentCatalog) -> None:

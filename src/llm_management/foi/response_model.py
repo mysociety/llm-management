@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from ..deployments.catalog import DeploymentCatalog
 from ..inference.errors import ClassifierUnavailable
 from ..inference.resources import LocalResource
-from ..inference.tokenizers import ChatTokenizer
+from ..inference.tokenizers import ChatTokenizer, count_prompt_tokens
 from ..sanitization import Sanitized, require_sanitized
 from ..sanitization.contracts import _attest
 from .response_schemas import (
@@ -129,22 +129,14 @@ def prepare_request(
             clean.model_dump(mode="json"), ensure_ascii=False, sort_keys=True
         ),
     )
-    with tokenizer.use():
-        token_ids = tokenizer.warmup().apply_chat_template(
-            [
-                {"role": "system", "content": messages.system},
-                {"role": "user", "content": messages.user},
-            ],
-            tokenize=True,
-            add_generation_prompt=True,
-            enable_thinking=False,
-            truncation=False,
-        )
+    prompt_tokens = count_prompt_tokens(
+        tokenizer, messages.chat_messages(), enable_thinking=False
+    )
     budget = catalog.require_foi().response
     limit = budget.context_tokens - budget.output_tokens
-    if len(token_ids) > limit:
+    if prompt_tokens > limit:
         raise ValueError(
-            f"FOI status prompt has {len(token_ids)} tokens; limit is {limit}. Input was not truncated."
+            f"FOI status prompt has {prompt_tokens} tokens; limit is {limit}. Input was not truncated."
         )
     return _attest(messages)
 

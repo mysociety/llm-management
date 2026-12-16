@@ -20,7 +20,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from ..deployments.catalog import DeploymentCatalog, TopicBudget
 from ..deployments.local_config import ChatTokenizerDeployment
 from ..inference.resources import LocalResource
-from ..inference.tokenizers import ChatTokenizer
+from ..inference.tokenizers import ChatTokenizer, count_prompt_tokens
 from ..sanitization import Sanitized, require_sanitized
 from ..sanitization.contracts import ChatSanitizer
 from .schemas import GeneratedTopicOutput, ReconstructedQuestion, TopicOutput
@@ -176,18 +176,11 @@ def prepare_topic_request(
             },
         }
     )
-    with tokenizer_guard.use():
-        tokenizer = tokenizer_guard.warmup()
-        token_ids = tokenizer.apply_chat_template(
-            payload.value["messages"],
-            tokenize=True,
-            add_generation_prompt=True,
-            truncation=False,
-        )
+    prompt_tokens = count_prompt_tokens(tokenizer_guard, payload.value["messages"])
     config = catalog.local.get(catalog.require_foi().tokenizer, ChatTokenizerDeployment)
-    if len(token_ids) > config.max_tokens:
+    if prompt_tokens > config.max_tokens:
         raise ValueError(
-            f"Topic model prompt has {len(token_ids)} tokens; limit is {config.max_tokens}. Input was not truncated."
+            f"Topic model prompt has {prompt_tokens} tokens; limit is {config.max_tokens}. Input was not truncated."
         )
     return payload
 
