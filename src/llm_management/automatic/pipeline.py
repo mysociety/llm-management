@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, Self
 
+from ..deployments import resource_types
+from ..deployments.catalog import DeploymentCatalog
 from ..inference.batching import AsyncClassifierBatcher
 from ..inference.errors import (
     ClassifierBusy,
@@ -19,6 +21,7 @@ from ..inference.errors import (
 )
 from ..inference.logistic_v1 import BinaryPredictionV1, normalize_text_v1
 from ..inference.policy import ClassifierExecutionPolicy
+from ..inference.providers import ResourceProviders
 from ..inference.tasks import ClassifierTasks
 from ..inference.validation import binary_positive_probability, validate_probability
 from .schemas import AutomaticResult, unresolved
@@ -137,6 +140,31 @@ class AutomaticClassifier:
             timeout_seconds=policy.batch_timeout_seconds,
         )
         self.gate_tasks = ClassifierTasks[AutomaticResult]("Logistic")
+
+    @classmethod
+    def from_config(
+        cls,
+        *,
+        catalog: DeploymentCatalog,
+        providers: ResourceProviders,
+        policy: ClassifierExecutionPolicy,
+        max_concurrency: int,
+    ) -> Self:
+        """
+        Bind both stages lazily so a management-only catalog can omit this classifier.
+        """
+        return cls(
+            policy=policy,
+            max_concurrency=max_concurrency,
+            logistic_provider=providers.provider(
+                resource_types.AUTOMATIC_LOGISTIC,
+                lambda: catalog.require_automatic().logistic,
+            ),
+            encoder_provider=providers.provider(
+                resource_types.AUTOMATIC_CLASSIFIER,
+                lambda: catalog.require_automatic().classifier,
+            ),
+        )
 
     def detector(self, fast: bool) -> AutoDetector:
         """

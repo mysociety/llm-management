@@ -1,4 +1,10 @@
-"""Cold assembly and model ownership across independent applications."""
+"""
+Cold assembly and model ownership across independent applications.
+"""
+
+from __future__ import annotations
+
+import pytest
 
 from llm_management.bootstrap import assemble_runtime
 from llm_management.deployments.catalog import DeploymentCatalog
@@ -15,7 +21,9 @@ def test_catalog_loading_does_not_register_resources(monkeypatch):
     providers = Mock(
         side_effect=AssertionError("Configuration must not assemble runtime resources")
     )
-    monkeypatch.setattr("llm_management.bootstrap.ResourceProviders", providers)
+    monkeypatch.setattr(
+        "llm_management.deployment_bootstrap.ResourceProviders", providers
+    )
     get_catalog.cache_clear()
     get_catalog()
     providers.assert_not_called()
@@ -125,7 +133,7 @@ def test_runtime_owns_shared_crawl_policy(api_catalog: DeploymentCatalog) -> Non
     assert first.crawl_policy is not second.crawl_policy
 
 
-def test_management_assembly_does_not_import_features():
+def test_management_assembly_does_not_import_features() -> None:
     import subprocess
     import sys
     import textwrap
@@ -143,11 +151,12 @@ def test_management_assembly_does_not_import_features():
                     if fullname.startswith((
                         "llm_management.foi", "llm_management.sar",
                         "llm_management.automatic", "llm_management.sanitization",
+                        "llm_management.web",
                     )):
                         raise AssertionError(fullname)
 
             sys.meta_path.insert(0, NoFeatures())
-            from llm_management.bootstrap import assemble_deployments
+            from llm_management.deployment_bootstrap import assemble_deployments
             service = assemble_deployments().service
             assert service.resources.names()
             assert service.resources.all() == []
@@ -160,60 +169,63 @@ def test_management_assembly_does_not_import_features():
     )
 
 
-def test_application_lifecycle_orders_cleanup_and_closes_once(monkeypatch):
+def test_application_lifecycle_orders_cleanup_and_closes_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Every service exposing async close must participate in the explicit shutdown order.
+    """
     import asyncio
+    from dataclasses import fields
+    from functools import partial
+    from inspect import iscoroutinefunction
     from unittest.mock import AsyncMock
 
     runtime = assemble_runtime()
-    events = []
+    events: list[str] = []
 
-    async def idle():
+    async def idle() -> None:
         events.append("idle started")
         try:
             await asyncio.Event().wait()
         finally:
             events.append("idle stopped")
 
-    async def sar_close():
-        events.append("sar drained")
-
-    async def automatic_close():
-        events.append("automatic drained")
-
-    async def deployments_close():
-        events.append("resources released")
-
     monkeypatch.setattr(runtime.deployments, "idle_scaler", idle)
-    monkeypatch.setattr(runtime.sar, "close", AsyncMock(side_effect=sar_close))
-    monkeypatch.setattr(
-        runtime.automatic, "close", AsyncMock(side_effect=automatic_close)
-    )
-    monkeypatch.setattr(
-        runtime.deployments, "close", AsyncMock(side_effect=deployments_close)
-    )
+    # Discover async close methods on runtime fields so this test catches new
+    # services missing from shutdown. The expected order stays explicit below.
+    closers: list[AsyncMock] = []
+    for field in fields(runtime):
+        service = getattr(runtime, field.name)
+        if iscoroutinefunction(getattr(service, "close", None)):
+            close = AsyncMock(side_effect=partial(events.append, field.name))
+            monkeypatch.setattr(service, "close", close)
+            closers.append(close)
 
-    async def run():
+    async def run() -> None:
         async with runtime as entered:
             assert entered is runtime
             await asyncio.sleep(0)
         await asyncio.gather(runtime.close(), runtime.close())
 
     asyncio.run(run())
+    for close in closers:
+        close.assert_awaited_once()
     assert events == [
         "idle started",
         "idle stopped",
-        "sar drained",
-        "automatic drained",
-        "resources released",
+        "sar",
+        "automatic",
+        "deployments",
     ]
 
 
-def test_application_shutdown_continues_after_classifier_failure(monkeypatch):
+def test_application_shutdown_continues_after_classifier_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import asyncio
     from builtins import ExceptionGroup
     from unittest.mock import AsyncMock
-
-    import pytest
 
     runtime = assemble_runtime()
     monkeypatch.setattr(
@@ -234,8 +246,6 @@ def test_application_shutdown_continues_after_classifier_failure(monkeypatch):
 def test_cancelled_close_waits_for_resource_cleanup(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock
-
-    import pytest
 
     runtime = assemble_runtime()
     monkeypatch.setattr(runtime.automatic, "close", AsyncMock())
@@ -272,8 +282,6 @@ def test_cancelled_close_waits_for_resource_cleanup(monkeypatch):
 def test_application_context_failure_cleans_up_and_rejects_reuse(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock
-
-    import pytest
 
     runtime = assemble_runtime()
     release_resources = AsyncMock()
