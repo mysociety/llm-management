@@ -66,7 +66,7 @@ def test_response_fields_share_mapping_preserve_metadata_and_snapshot(sanitizer)
     assert sanitized.value.sources[0].text != "New raw text"
     assert "Alice Smith" in original.sources[0].text
     with pytest.raises(FrozenInstanceError):
-        sanitized.policy_version = "old"
+        setattr(sanitized, "_json", b"{}")
     with pytest.raises(TypeError):
         Sanitized(original)
 
@@ -190,7 +190,7 @@ def test_external_adapters_reject_raw_input_before_http(monkeypatch):
         "AsyncClient",
         Mock(side_effect=AssertionError("HTTP forbidden")),
     )
-    with pytest.raises(TypeError, match="sanitization policy"):
+    with pytest.raises(TypeError, match="requires sanitized input"):
         asyncio.run(
             inference.classify_remote(
                 texts=["raw"],
@@ -200,7 +200,7 @@ def test_external_adapters_reject_raw_input_before_http(monkeypatch):
                 embedding_head=lambda x: x,
             )
         )
-    with pytest.raises(TypeError, match="sanitization policy"):
+    with pytest.raises(TypeError, match="requires sanitized input"):
         asyncio.run(
             topic_classification.classify_topics(
                 payload={},
@@ -210,7 +210,7 @@ def test_external_adapters_reject_raw_input_before_http(monkeypatch):
                 question_ids=[],
             )
         )
-    with pytest.raises(TypeError, match="sanitization policy"):
+    with pytest.raises(TypeError, match="requires sanitized input"):
         asyncio.run(
             response_analysis.predict(
                 observed(), model="test", deployments=Mock(), resources=Mock()

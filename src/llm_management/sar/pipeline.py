@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
+from ..deployments import resource_types
+from ..deployments.catalog import DeploymentCatalog
 from ..inference.batching import AsyncClassifierBatcher
 from ..inference.errors import (
     ClassifierBusy,
@@ -19,6 +21,7 @@ from ..inference.errors import (
 )
 from ..inference.logistic_v1 import normalize_text_v1
 from ..inference.policy import ClassifierExecutionPolicy
+from ..inference.providers import ResourceProviders
 from ..inference.tasks import ClassifierTasks
 from ..inference.validation import binary_positive_probability, validate_probability
 from .schemas import SARResult
@@ -127,6 +130,27 @@ class SARClassifier:
         )
 
         self.gate_tasks = ClassifierTasks[SARResult]("Logistic")
+
+    @classmethod
+    def from_config(
+        cls,
+        *,
+        catalog: DeploymentCatalog,
+        providers: ResourceProviders,
+        policy: ClassifierExecutionPolicy,
+    ) -> Self:
+        """
+        Bind both stages lazily so a management-only catalog can omit this classifier.
+        """
+        return cls(
+            policy=policy,
+            logistic_provider=providers.provider(
+                resource_types.SAR_LOGISTIC, lambda: catalog.require_sar().logistic
+            ),
+            encoder_provider=providers.provider(
+                resource_types.SAR_CLASSIFIER, lambda: catalog.require_sar().classifier
+            ),
+        )
 
     async def close(self) -> None:
         """

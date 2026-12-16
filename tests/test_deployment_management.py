@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from llm_management.bootstrap import assemble_deployments
+from llm_management.deployment_bootstrap import assemble_deployments
 from llm_management.deployments.contracts import (
     GroupActionMemberOutcome,
     GroupActionOutcome,

@@ -33,49 +33,8 @@ from .config import (
     ExoscaleDeployments,
 )
 from .errors import LLMManagementError
-from .local_config import (
-    AutoClassifierDeployment,
-    AutoLogisticDeployment,
-    CategoryMatcherDeployment,
-    LocalDeployment,
-    LocalModelDeployment,
-    PresidioDeployment,
-    QuestionSliceHeadDeployment,
-    ResponseTokenizerDeployment,
-    SARClassifierDeployment,
-    SARLogisticDeployment,
-    SequenceClassifierDeployment,
-    TopicTokenizerDeployment,
-)
+from .local_config import LocalDeployment, PresidioDeployment
 from .resource_types import LocalDeploymentConfig
-
-# Preserve established catalog imports; internal callers use the owning modules.
-__all__ = [
-    "AutoClassifierDeployment",
-    "AutoLogisticDeployment",
-    "BinaryCascadePipeline",
-    "CatalogModel",
-    "CategoryMatcherDeployment",
-    "DeploymentCatalog",
-    "DeploymentGroupConfig",
-    "FOIPipeline",
-    "LocalDeployment",
-    "LocalDeploymentConfig",
-    "LocalDeployments",
-    "LocalModelDeployment",
-    "ModelCheckpoint",
-    "PresidioDeployment",
-    "QuestionSliceHeadDeployment",
-    "ResponseBudget",
-    "ResponseTokenizerDeployment",
-    "SARClassifierDeployment",
-    "SARLogisticDeployment",
-    "SanitizationConfig",
-    "SequenceClassifierDeployment",
-    "TopicBudget",
-    "TopicTokenizerDeployment",
-    "get_catalog",
-]
 
 
 class CatalogModel(BaseModel):
@@ -181,6 +140,15 @@ class FOIPipeline(CatalogModel):
         return self
 
 
+class WTTPipeline(CatalogModel):
+    """
+    Pair the private safe summary deployment with its local Granite tokenizer.
+    """
+
+    deployment: str
+    tokenizer: str
+
+
 class BinaryCascadePipeline(CatalogModel):
     logistic: str
     classifier: str
@@ -204,6 +172,7 @@ class DeploymentCatalog(CatalogModel):
         default_factory=dict
     )
     foi: FOIPipeline | None = None
+    wtt: WTTPipeline | None = None
     foi_email_finder: EmailFinderConfig | None = None
     sar: BinaryCascadePipeline | None = None
     automatic: BinaryCascadePipeline | None = None

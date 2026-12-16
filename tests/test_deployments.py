@@ -1,5 +1,7 @@
 """Catalog references, cold resource registration, and runtime configuration."""
 
+from __future__ import annotations
+
 from unittest.mock import Mock
 
 import pytest
@@ -140,6 +142,31 @@ def test_environment_selects_catalog_path_without_overriding_identity(
     catalog = DeploymentCatalog.load(configured.deployment_config)
     assert catalog.model["example"].repo == "example/model"
     assert catalog.exoscale.resolve(None, True) == []
+
+
+@pytest.mark.parametrize(
+    ("feature", "field", "expected_type"),
+    [
+        ("foi", "tokenizer", "ChatTokenizerDeployment"),
+        ("foi", "response_tokenizer", "ResponseTokenizerDeployment"),
+        ("wtt", "tokenizer", "ChatTokenizerDeployment"),
+    ],
+)
+def test_tokenizer_pair_requires_correct_loader(
+    feature: str, field: str, expected_type: str
+) -> None:
+    """
+    A matching checkpoint cannot compensate for the wrong local loader.
+    """
+    data = DeploymentCatalog.load().model_dump()
+    slug = data[feature][field]
+    tokenizer = next(
+        item for item in data["local"]["deployment"] if item["slug"] == slug
+    )
+    tokenizer["loader"] = "modernbert_head"
+    tokenizer.pop("max_tokens", None)
+    with pytest.raises(ValidationError, match=f"requires {expected_type}"):
+        DeploymentCatalog.model_validate(data)
 
 
 def test_shared_checkpoint_references_resolve_to_same_identity():

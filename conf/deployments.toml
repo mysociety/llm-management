@@ -293,3 +293,38 @@ timeout_seconds = 180
 http_timeout_seconds = 30
 max_page_chars = 40000
 max_download_bytes = 5000000
+
+[model.wtt_safe_summary]
+repo = "mySociety/wtt-message-summarizer-1b-2026-12-12"
+revision = "090203fdf21ab79f5e63d1dc21e30e0590712583"
+
+[[local.deployment]]
+slug = "wtt_safe_summary_tokenizer"
+loader = "topic_tokenizer"
+model_ref = "wtt_safe_summary"
+# Full chat prompt, leaving 512 generation tokens in the 2048-token context.
+max_tokens = 1536
+
+[[exoscale.deployment]]
+slug = "wtt_safe_summary"
+model_ref = "wtt_safe_summary"
+inference_engine_version = "0.32.0"
+gpu_type = "gpua5000"
+gpu_count = 1
+replicas = 1
+zone = "at-vie-2"
+inference_engine_params = [
+    "--max-model-len=2048",
+    "--dtype=bfloat16",
+    "--enforce-eager",
+    "--no-enable-prefix-caching",
+    '--structured-outputs-config={"backend":"xgrammar","disable_any_whitespace":false}',
+]
+
+[wtt]
+deployment = "wtt_safe_summary"
+tokenizer = "wtt_safe_summary_tokenizer"
+
+[[deployment_group]]
+slug = "group_wtt_safe_summary"
+deployments = ["presidio", "wtt_safe_summary_tokenizer", "wtt_safe_summary"]

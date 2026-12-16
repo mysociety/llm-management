@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from llm_management.bootstrap import assemble_deployments
+from llm_management.deployment_bootstrap import assemble_deployments
 from llm_management.deployments.errors import DeploymentServiceError
 from llm_management.deployments.service import DeploymentService
 from llm_management.deployments.status import DeploymentStatusCache
@@ -283,8 +283,8 @@ def test_status_cache_returns_detached_snapshots():
     status.set(original)
     original.replicas = 99
     snapshot = status.get("test")
-    assert snapshot.replicas == 1
     assert type(snapshot) is DeploymentSnapshot
+    assert snapshot.replicas == 1
     assert "requests_in_flight" not in snapshot.model_dump()
     snapshot.replicas = 99
     snapshots = status.all()

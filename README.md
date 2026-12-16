@@ -70,9 +70,11 @@ artifact = "model.json"
 Supported loaders are `modernbert_classifier`, `modernbert_head`,
 `topic_tokenizer`, `sar_logistic`, `sar_deberta`, `auto_logistic`,
 `auto_deberta`, `response_tokenizer`, and `presidio`.
-Each has a validated schema: classifiers and the topic tokenizer require
-`max_tokens`; Presidio requires `spacy_model` and `score_threshold`.
-Resource names come from their configured slugs. `[foi]`, `[sar]`, `[automatic]`, and
+Classifiers and the `topic_tokenizer` loader used by FOI topics and WTT
+require `max_tokens`. The `response_tokenizer` loader shares the same loading
+and token counting code. FOI response analysis sets its budget in `[foi.response]`.
+Presidio requires `spacy_model` and `score_threshold`.
+Resource names come from their configured slugs. `[foi]`, `[wtt]`, `[sar]`, `[automatic]`, and
 `[sanitization]` select those slugs for the application pipelines;
 `[foi.topic]` defines the completion budget.
 
@@ -172,7 +174,7 @@ to persist across page reloads.
 
 ### Endpoints
 
-The interactive documentation groups routes into FOI endpoints, Misc endpoints,
+The interactive documentation groups routes into FOI endpoints, WriteToThem endpoints, Misc endpoints,
 Deployments, Inference proxy, and Mocks.
 
 Clients using the former `/agents/...`, `/mock/agents/...`, `/deployment-groups/...`,
@@ -192,6 +194,45 @@ and `/cool-down`; the former `/ensure` and `/cooldown` routes are removed.
 | `/endpoint/foi/automatic_response_detection` | POST | Given a response to an FOI request, indicates whether it is likely to be an automatic response; `fast=true` uses only logistic inference rather than cascading to the larger model | `group_automatic_pipeline_cpu` |
 
 Warm a group with `POST /deployments/{group_slug}/warm-up`.
+
+#### WriteToThem endpoints
+
+`POST /endpoint/wtt/safe_summary` takes one description of a message to a representative.
+Send the language from the source record. Omitting `lang` defaults to English.
+
+```json
+{"text":"Streetlighting at 13 Ash Grove, SW1A 1AA","lang":"en"}
+```
+
+An example successful result after local masking is
+
+```json
+{"status":"ok","operation":"keep","text":"Streetlighting at <ANONYMIZED>","translated":false,"masked":true,"reason":null}
+```
+
+`keep` preserves the locally masked text, `edit` allows additional redactions only
+and `summary` shortens a longer description. The `masked` flag indicates markers
+in the prepared input or accepted output. A summary may omit private details
+without using markers. Masking can still miss identifying details.
+
+Check `status` even on HTTP 200. Welsh (`cy`) returns `review` with
+`translation_unavailable`. Other non-English codes return `unsupported_language`.
+Unusable descriptions, over-budget prompts, inference failures and rejected
+generations also return `review` with null text. Malformed requests return 422.
+Never substitute the original text for a missing result.
+
+The caller owns the restricted audit and review queue. Retain the source key,
+language, outcome, operation, masking flag, reason and the configured model revision
+from the `X-WTT-Configured-Revision` response header when present.
+Track review rates by language and retain IDs for reprocessing. Only the
+accepted text belongs in researcher exports. Keep message content out of logs.
+
+Use `POST /deployments/group_wtt_safe_summary/warm-up` to warm Presidio, the local
+Granite tokenizer and the private model. For direct model tests, send synthetic
+OpenAI chat requests to `POST /deployments/wtt_safe_summary/v1/chat/completions`.
+The proxy forwards the supplied messages unchanged. Use `POST /endpoint/wtt/safe_summary`
+for local masking, the trained prompt and output validation.
+See [WTT masking and rollout checks](docs/sanitization.md#writetothem-safe-summary).
 
 #### Deployment management and inference
 
@@ -216,6 +257,7 @@ Warm a group with `POST /deployments/{group_slug}/warm-up`.
 
 | Endpoint | Method | Description |
 |---|---|---|
+| `/mock/endpoint/wtt/safe_summary` | POST | Language routing and a fixed synthetic English example without inference |
 | `/mock/endpoint/foi/extract_questions` | POST | Example extraction and classification without inference |
 | `/mock/endpoint/foi/extract_questions/extract` | POST | Example extraction without inference |
 | `/mock/endpoint/foi/response_status` | POST | Example response analysis without inference |

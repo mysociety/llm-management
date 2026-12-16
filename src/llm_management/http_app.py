@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from .api import agents, classifiers, deployments, foi, mocks, proxies
+from .api import agents, classifiers, deployments, foi, mocks, proxies, wtt
 from .api.auth import bearer_auth, require_bearer_auth_when_enabled
 from .api.limits import HTTPRequestPolicy, RequestLimits
 from .bootstrap import ApplicationRuntime
@@ -93,6 +93,6 @@ def create_app(
         """
         return {"status": "ok"}
 
-    for routes in (deployments, proxies, agents, foi, mocks, classifiers):
+    for routes in (deployments, proxies, agents, foi, wtt, mocks, classifiers):
         app.include_router(routes.router, dependencies=[Depends(bearer_auth)])
     return app

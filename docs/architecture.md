@@ -8,7 +8,8 @@ describes resources; application assembly gives their runtime objects an owner.
 
 | Question | Starting point |
 | --- | --- |
-| How are dependencies connected? | [bootstrap.py](../src/llm_management/bootstrap.py) |
+| How are application features connected? | [bootstrap.py](../src/llm_management/bootstrap.py) |
+| How can I use deployment management on its own? | [deployment_bootstrap.py](../src/llm_management/deployment_bootstrap.py) |
 | How is the API constructed? | [http_app.py](../src/llm_management/http_app.py), [server.py](../src/llm_management/server.py) and [api/](../src/llm_management/api/) |
 | How does startup, warm-up or scaling work? | [deployments/service.py](../src/llm_management/deployments/service.py) |
 | Where do configuration and cloud operations belong? | [deployments/config.py](../src/llm_management/deployments/config.py), [catalog.py](../src/llm_management/deployments/catalog.py), [managed.py](../src/llm_management/deployments/managed.py) and [compute.py](../src/llm_management/deployments/compute.py) |
@@ -25,7 +26,7 @@ describes resources; application assembly gives their runtime objects an owner.
 flowchart TD
     Catalog[Validated catalog and environment settings] --> Assembly[Application assembly]
     Assembly --> Service[Deployment service, cache and backend controllers]
-    Assembly --> Features[FOI, SAR and automatic pipelines with cold model providers]
+    Assembly --> Features[FOI, WTT, SAR and automatic pipelines with cold model providers]
     Assembly --> Registry[Local resource registry]
     HTTP[HTTP routers] --> Service
     HTTP --> Features
@@ -55,13 +56,24 @@ additional constraints, such as two resources sharing a checkpoint.
 
 `ApplicationRuntime` owns services, resources and their lifecycle; `app` is the
 FastAPI HTTP interface hosting that runtime. The runtime also serves direct batch
-callers without FastAPI. It is a plain typed container. Its constructor retains injected
-dependencies by identity; it does not parse configuration, build a Pydantic schema
-or start tasks. Configuration validation belongs to `DeploymentCatalog`.
+callers without FastAPI. It is a keyword-only dataclass
+that retains injected services by identity. Configuration validation belongs to
+`DeploymentCatalog`.
 Entering `async with runtime` starts idle cleanup. Closing stops that loop,
-drains SAR and automatic classifier work, then releases deployment resources.
+drains SAR and automatic classifier work, closes the WTT client and then releases
+deployment resources.
 Concurrent closes share one cleanup task, and cancellation waits for cleanup before
 propagating. Each runtime has its own lifecycle; a closed instance cannot restart.
+
+To add a feature, put the provider bindings in a `from_config()` method alongside
+the feature. For example, `SARClassifier.from_config()` binds the logistic and
+encoder providers while deferring both model lookups. In `bootstrap.py`, import
+the service, declare its typed field on `ApplicationRuntime`, construct it in
+`assemble_runtime()` and pass it to the runtime. For a service with an async
+`close()`, add it to the explicit shutdown order in `ApplicationRuntime._close()`
+and update the expected order in `tests/test_bootstrap.py`. The lifecycle test checks
+that every such service closes once. Adding a model to an existing feature usually
+only changes its own provider bindings and [resource registration](resource-registration.md).
 
 HTTP routers are module-level objects. The single FastAPI dependency in
 `api/__init__.py` retrieves the typed runtime from
@@ -174,9 +186,10 @@ For manually managed lifetimes, call `await runtime.close()`; repeated calls
 share one shutdown operation, and cleanup finishes before cancellation propagates.
 A runtime lifetime is single-use; assemble another runtime after shutdown.
 
-`assemble_deployments()` creates the service, its management interface and typed local providers.
-Use `assembly.service` for execution and `assembly.management` for commands;
-this assembly does not construct feature pipelines.
+Import `assemble_deployments` from `llm_management.deployment_bootstrap` to use
+deployment management without importing feature pipelines. The function creates
+the service, its management interface and typed local providers. Use
+`assembly.service` for execution and `assembly.management` for commands.
 Management-only callers own the service's idle task and shutdown explicitly.
 `runtime.management` (or `assembly.management` for management-only callers) exposes `warm_up`, `stop`, `cool_down`, `status`, `overview`
 and `local_status` for both HTTP and direct callers. This layer interprets group

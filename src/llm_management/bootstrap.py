@@ -10,71 +10,28 @@ from __future__ import annotations
 import asyncio
 from builtins import BaseExceptionGroup
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from types import TracebackType
-from typing import TYPE_CHECKING, NamedTuple, Self
+from typing import Self
 
+from . import deployment_bootstrap
+from .automatic.pipeline import AutomaticClassifier
 from .deployments import resource_types
-from .deployments.activity import DeploymentActivityTracker
 from .deployments.catalog import DeploymentCatalog
 from .deployments.management import DeploymentManagement
 from .deployments.service import DeploymentService
-from .deployments.status import DeploymentStatusCache
+from .foi.backends import FOIResources
+from .foi.email_finder.service import FOIFinder
 from .inference.policy import ClassifierExecutionPolicy
-from .inference.providers import ResourceProviders
 from .inference.resources import ResourceRegistry
+from .sanitization import PresidioSanitizer
+from .sar.pipeline import SARClassifier
 from .settings import settings
-
-if TYPE_CHECKING:
-    from .automatic.pipeline import AutomaticClassifier
-    from .foi.backends import FOIResources
-    from .foi.email_finder.service import FOIFinder
-    from .sanitization.presidio import PresidioSanitizer
-    from .sar.pipeline import SARClassifier
-    from .web.crawl import CrawlPolicy
+from .web.crawl import CrawlPolicy
+from .wtt.pipeline import WTTService
 
 
-class DeploymentAssembly(NamedTuple):
-    """
-    Cold deployment dependencies shared by management and feature assembly.
-
-    The service owns the registry and remote state. Providers retain local owners
-    created through that registry; both management warm-up and feature inference
-    therefore reach the same application-owned objects. Management interprets commands
-    using this service; the service has no dependency on that interface.
-    """
-
-    service: DeploymentService
-    providers: ResourceProviders
-    management: DeploymentManagement
-
-
-def assemble_deployments(
-    catalog: DeploymentCatalog | None = None,
-    registry: ResourceRegistry | None = None,
-) -> DeploymentAssembly:
-    """
-    Assemble deployment management without constructing any feature pipelines.
-
-    Register deferred local factories and create separate status and activity stores.
-    No owner, model, backend controller or background task is created here.
-    """
-    catalog = catalog if catalog is not None else DeploymentCatalog.load()
-    registry = registry if registry is not None else ResourceRegistry()
-    providers = ResourceProviders(catalog=catalog, registry=registry)
-    status = DeploymentStatusCache()
-    activity = DeploymentActivityTracker()
-    service = DeploymentService(
-        catalog,
-        resources=registry,
-        status=status,
-        activity=activity,
-        cpu_idle_seconds=settings.cpu_idle_timeout_minutes * 60,
-    )
-    return DeploymentAssembly(
-        service=service, providers=providers, management=DeploymentManagement(service)
-    )
-
-
+@dataclass(kw_only=True, eq=False, repr=False)
 class ApplicationRuntime:
     """
     Own services, resources and lifecycle independently of the FastAPI HTTP app.
@@ -86,35 +43,17 @@ class ApplicationRuntime:
     Remote inference holds explicit leases through deployments.use(slug).
     """
 
-    def __init__(
-        self,
-        *,
-        deployments: DeploymentService,
-        management: DeploymentManagement,
-        sanitizer: Callable[[], PresidioSanitizer],
-        foi: FOIResources,
-        sar: SARClassifier,
-        automatic: AutomaticClassifier,
-        crawl_policy: CrawlPolicy,
-        foi_finder: FOIFinder,
-    ) -> None:
-        """
-        Retain injected runtime dependencies without starting background work.
-
-        Configuration has already been validated by DeploymentCatalog. These are
-        live service objects, retained by identity rather than parsed as data.
-        Lifecycle tasks belong to this instance and start only on entry or close.
-        """
-        self.deployments = deployments
-        self.management = management
-        self.sanitizer = sanitizer
-        self.foi = foi
-        self.sar = sar
-        self.automatic = automatic
-        self.crawl_policy = crawl_policy
-        self.foi_finder = foi_finder
-        self._idle_task: asyncio.Task[None] | None = None
-        self._close_task: asyncio.Task[None] | None = None
+    deployments: DeploymentService
+    management: DeploymentManagement
+    sanitizer: Callable[[], PresidioSanitizer]
+    foi: FOIResources
+    wtt: WTTService
+    sar: SARClassifier
+    automatic: AutomaticClassifier
+    crawl_policy: CrawlPolicy
+    foi_finder: FOIFinder
+    _idle_task: asyncio.Task[None] | None = field(default=None, init=False)
+    _close_task: asyncio.Task[None] | None = field(default=None, init=False)
 
     async def __aenter__(self) -> Self:
         """
@@ -141,8 +80,8 @@ class ApplicationRuntime:
         Finish shutdown once, including when multiple callers request it.
 
         Shield cleanup from caller cancellation and wait for it before propagating
-        cancellation. Stop idle cleanup, drain both classifiers, then release the
-        deployment service. A failed step does not skip the remaining steps.
+        cancellation. Stop idle cleanup, drain the classifiers and close the WTT client
+        before releasing deployments. A failed step does not skip the rest.
         """
         if self._close_task is None:
             self._close_task = asyncio.create_task(self._close())
@@ -171,7 +110,12 @@ class ApplicationRuntime:
                 pass
             except Exception as exc:
                 failures.append(exc)
-        for close in (self.sar.close, self.automatic.close, self.deployments.close):
+        for close in (
+            self.sar.close,
+            self.automatic.close,
+            self.wtt.close,
+            self.deployments.close,
+        ):
             try:
                 await close()
             except (Exception, asyncio.CancelledError) as exc:
@@ -190,22 +134,18 @@ def assemble_runtime(
     Use the supplied catalog and registry, or create defaults for this assembly.
     The service owns separate status and activity stores and retains backend
     controllers on first use. Feature providers resolve cold local owners through
-    the shared registry. Feature configuration is checked only when its provider
-    is used, allowing management-only catalogs to assemble.
+    the shared registry. Optional features defer provider lookups until use,
+    allowing management-only catalogs to assemble.
 
     Reuse the returned runtime across a batch inside an async context manager,
     or call its close() method when finished to drain work and release resources.
     """
-    from .automatic.pipeline import AutomaticClassifier
-    from .foi.backends import FOIResources
-    from .foi.email_finder.service import FOIFinder
-    from .sar.pipeline import SARClassifier
-    from .web.crawl import CrawlPolicy
-
-    deployment_assembly = assemble_deployments(catalog=catalog, registry=registry)
-    service = deployment_assembly.service
+    assembly = deployment_bootstrap.assemble_deployments(
+        catalog=catalog, registry=registry
+    )
+    service = assembly.service
     catalog = service.catalog
-    providers = deployment_assembly.providers
+    providers = assembly.providers
 
     sanitizer = providers.provider(
         resource_types.PRESIDIO, lambda: catalog.require_sanitizer().slug
@@ -213,35 +153,26 @@ def assemble_runtime(
     foi = FOIResources.from_config(
         catalog=catalog, providers=providers, sanitizer=sanitizer
     )
-    execution_policy = ClassifierExecutionPolicy.from_settings(settings)
-    sar = SARClassifier(
-        policy=execution_policy,
-        logistic_provider=providers.provider(
-            resource_types.SAR_LOGISTIC, lambda: catalog.require_sar().logistic
-        ),
-        encoder_provider=providers.provider(
-            resource_types.SAR_CLASSIFIER, lambda: catalog.require_sar().classifier
-        ),
+    wtt = WTTService.from_config(
+        deployments=service, providers=providers, sanitizer=sanitizer
     )
-
-    automatic = AutomaticClassifier(
+    execution_policy = ClassifierExecutionPolicy.from_settings(settings)
+    sar = SARClassifier.from_config(
+        catalog=catalog, providers=providers, policy=execution_policy
+    )
+    automatic = AutomaticClassifier.from_config(
+        catalog=catalog,
+        providers=providers,
         policy=execution_policy,
-        logistic_provider=providers.provider(
-            resource_types.AUTOMATIC_LOGISTIC,
-            lambda: catalog.require_automatic().logistic,
-        ),
-        encoder_provider=providers.provider(
-            resource_types.AUTOMATIC_CLASSIFIER,
-            lambda: catalog.require_automatic().classifier,
-        ),
         max_concurrency=settings.automatic_max_concurrency,
     )
     crawl_policy = CrawlPolicy()
     return ApplicationRuntime(
         deployments=service,
-        management=deployment_assembly.management,
+        management=assembly.management,
         sanitizer=sanitizer,
         foi=foi,
+        wtt=wtt,
         sar=sar,
         automatic=automatic,
         crawl_policy=crawl_policy,
