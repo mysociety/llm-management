@@ -33,49 +33,8 @@ from .config import (
     ExoscaleDeployments,
 )
 from .errors import LLMManagementError
-from .local_config import (
-    AutoClassifierDeployment,
-    AutoLogisticDeployment,
-    CategoryMatcherDeployment,
-    LocalDeployment,
-    LocalModelDeployment,
-    PresidioDeployment,
-    QuestionSliceHeadDeployment,
-    ResponseTokenizerDeployment,
-    SARClassifierDeployment,
-    SARLogisticDeployment,
-    SequenceClassifierDeployment,
-    TopicTokenizerDeployment,
-)
+from .local_config import LocalDeployment, PresidioDeployment
 from .resource_types import LocalDeploymentConfig
-
-# Preserve established catalog imports; internal callers use the owning modules.
-__all__ = [
-    "AutoClassifierDeployment",
-    "AutoLogisticDeployment",
-    "BinaryCascadePipeline",
-    "CatalogModel",
-    "CategoryMatcherDeployment",
-    "DeploymentCatalog",
-    "DeploymentGroupConfig",
-    "FOIPipeline",
-    "LocalDeployment",
-    "LocalDeploymentConfig",
-    "LocalDeployments",
-    "LocalModelDeployment",
-    "ModelCheckpoint",
-    "PresidioDeployment",
-    "QuestionSliceHeadDeployment",
-    "ResponseBudget",
-    "ResponseTokenizerDeployment",
-    "SARClassifierDeployment",
-    "SARLogisticDeployment",
-    "SanitizationConfig",
-    "SequenceClassifierDeployment",
-    "TopicBudget",
-    "TopicTokenizerDeployment",
-    "get_catalog",
-]
 
 
 class CatalogModel(BaseModel):
