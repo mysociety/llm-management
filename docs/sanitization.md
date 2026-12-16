@@ -45,9 +45,10 @@ Active work is protected even when its HTTP caller disconnects. This is in-proce
 unloading: Python/native allocators may retain memory. Multiple API workers each own
 their resources and idle timers, so warm-up reaches the worker handling that call.
 
-External FOI adapters require `Sanitized[T]` and check its policy version at runtime.
-Only sanitizers construct these wrappers; they store immutable JSON snapshots and
-return fresh typed views. Chat payloads are sanitized after construction as well.
+FOI inference adapters require a locally created `Sanitized[T]` wrapper
+and reject raw inputs at runtime. The wrapper stores an immutable JSON snapshot
+and returns a fresh typed copy on each access. FOI topic classification sanitizes
+the chat payload after construction.
 Future GPU adapters should require this contract and unwrap only at the transport
 boundary. Raw proxy and other agent endpoints retain their existing contracts.
 

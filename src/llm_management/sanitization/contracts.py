@@ -1,7 +1,7 @@
-"""Immutable evidence that the local sanitization policy ran.
+"""
+Immutable snapshots of locally sanitized input.
 
-Attestation records policy execution, not exhaustive detection. Never accept an
-attestation supplied by an API client.
+Sanitization can miss identifiers. Never accept an attestation from an API client.
 """
 
 from __future__ import annotations
@@ -12,24 +12,20 @@ from typing import Any, Generic, Protocol, TypeVar, cast
 from pydantic import TypeAdapter
 
 T = TypeVar("T")
-POLICY_VERSION = "foi-pii-v1"
 _SEAL = object()
 
 
 @dataclass(frozen=True, init=False)
 class Sanitized(Generic[T]):
     """
-    Immutable snapshot recording that the local sanitization policy ran.
+    Store a sanitized value as an immutable JSON snapshot.
 
-    Construction requires the internal seal. Serialize the sanitized value at creation
-    and return a fresh decoded view on each access, preventing mutations from changing
-    the attested snapshot. The policy marker is not proof that every identifier was
-    detected and is never accepted as an attestation supplied by an API client.
+    Construction requires the internal seal. Each access decodes a fresh copy so
+    changes made by a caller cannot alter the input used for inference.
     """
 
     _json: bytes
     _type: Any
-    policy_version: str
 
     def __init__(self, value: T, *, _seal: object | None = None) -> None:
         """
@@ -40,11 +36,9 @@ class Sanitized(Generic[T]):
         kind = type(value)
         object.__setattr__(self, "_json", TypeAdapter(kind).dump_json(value))
         object.__setattr__(self, "_type", kind)
-        object.__setattr__(self, "policy_version", POLICY_VERSION)
 
     @property
     def value(self) -> T:
-        # Each access gets a fresh view; mutating it cannot alter the attestation.
         """
         Decode a fresh view so callers cannot mutate the stored attestation.
         """
@@ -53,7 +47,7 @@ class Sanitized(Generic[T]):
 
 class Sanitizer(Protocol[T]):
     """
-    Describe an async sanitizer that returns immutable policy evidence.
+    Describe an async sanitizer that returns an immutable snapshot.
     """
 
     async def sanitize(self, value: T) -> Sanitized[T]:
@@ -89,13 +83,10 @@ class ChatSanitizer(TextSanitizer, Protocol):
 
 def require_sanitized(value: Sanitized[T]) -> T:
     """
-    Require a locally produced snapshot bearing the current policy version.
-
-    Return a fresh decoded value. Reject raw input and obsolete policy evidence;
-    this check cannot establish that detection was exhaustive.
+    Reject raw input before inference and return a fresh copy of the sanitized value.
     """
-    if not isinstance(value, Sanitized) or value.policy_version != POLICY_VERSION:
-        raise TypeError("External inference requires the current sanitization policy")
+    if not isinstance(value, Sanitized):
+        raise TypeError("Inference requires sanitized input")
     return value.value
 
 

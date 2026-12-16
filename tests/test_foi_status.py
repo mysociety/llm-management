@@ -263,7 +263,7 @@ def test_failed_status_generation_is_502_and_records_activity(
 
 
 def test_status_transport_rejects_unattested_messages():
-    with pytest.raises(TypeError, match="sanitization policy"):
+    with pytest.raises(TypeError, match="requires sanitized input"):
         asyncio.run(
             response_model.classify_status(
                 response_model.StatusMessages("system", "raw input"),
